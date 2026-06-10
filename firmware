@@ -1,0 +1,117 @@
+#include <WiFi.h>
+#include <DHT.h>
+
+// Configuración del sensor DHT22
+#define DHTPIN 4          // Pin digital GPIO4 donde conectamos el pin DATA del sensor
+#define DHTTYPE DHT22     // Definimos que estamos usando el sensor DHT22
+DHT dht(DHTPIN, DHTTYPE);
+
+// Configuración de la red Wi-Fi (¡Cambia esto por tus datos!)
+const char* ssid     = "NOMBRE_DE_TU_WIFI";
+const char* password = "CONTRASENA_DE_TU_WIFI";
+
+// Inicializamos el servidor web en el puerto 80 (puerto por defecto para HTTP)
+WiFiServer server(80);
+
+void setup() {
+  // Inicializamos la comunicación serie para ver datos en la computadora
+  Serial.begin(115200);
+  
+  // Inicializamos el sensor DHT
+  dht.begin();
+
+  // Conexión al Wi-Fi
+  Serial.println();
+  Serial.print("Conectando a la red: ");
+  Serial.println(ssid);
+  
+  WiFi.begin(ssid, password);
+
+  // Esperamos a que se conecte
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+
+  Serial.println("");
+  Serial.println("¡Wi-Fi conectado con éxito!");
+  Serial.print("Dirección IP del ESP32: ");
+  Serial.println(WiFi.localIP()); // Esta IP es la que pondrás en el navegador
+  
+  // Iniciamos el servidor web
+  server.begin();
+}
+
+void loop() {
+  // Leer la temperatura y humedad (toma aproximadamente 250 milisegundos)
+  float humedad = dht.readHumidity();
+  float temperatura = dht.readTemperature(); // En grados Celsius
+
+  // Verificar si la lectura falló
+  if (isnan(humedad) || isnan(temperatura)) {
+    Serial.println("Error al leer el sensor DHT22");
+    delay(2000);
+    return;
+  }
+
+  // Escuchar si hay clientes web (navegadores) intentando conectarse
+  WiFiClient client = server.available();
+  
+  if (client) {
+    Serial.println("Nuevo cliente web conectado.");
+    String currentLine = "";
+    
+    while (client.connected()) {
+      if (client.available()) {
+        char c = client.read();
+        if (c == '\n') {
+          if (currentLine.length() == 0) {
+            
+            // Enviamos las cabeceras HTTP estándar
+            client.println("HTTP/1.1 200 OK");
+            client.println("Content-type:text/html");
+            client.println("Connection: close");
+            client.println("Refresh: 5"); // Recarga la página automáticamente cada 5 segundos
+            client.println();
+            
+            // --- AQUÍ EMPIEZA LA PÁGINA WEB ---
+            client.println("<!DOCTYPE html><html>");
+            client.println("<head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
+            client.println("<meta charset=\"UTF-8\">");
+            client.println("<style>");
+            // Un poco de diseño CSS rápido para que se vea como Data Center
+            client.println("body { font-family: Arial, sans-serif; text-align: center; background-color: #1a1a2e; color: #fff; }");
+            client.println(".container { max-width: 500px; margin: 50px auto; padding: 20px; background: #16213e; border-radius: 10px; box-shadow: 0 4px 8px rgba(0,0,0,0.5); }");
+            client.println(".metric { font-size: 2.5rem; font-weight: bold; margin: 20px 0; }");
+            client.println(".temp { color: #e94560; }");
+            client.println(".hum { color: #0f8b8d; }");
+            client.println("</style></head>");
+            
+            client.println("<body>");
+            client.println("<div class='container'>");
+            client.println("<h1>📡 Data Center Dashboard</h1>");
+            client.println("<p>Monitoreo Térmico en Tiempo Real</p>");
+            client.println("<hr>");
+            
+            // Mostrar Temperatura
+            client.println("<div class='metric temp'>🌡️ " + String(temperatura, 1) + " °C</div>");
+            
+            // Mostrar Humedad
+            client.println("<div class='metric hum'>💧 " + String(humedad, 1) + " %</div>");
+            
+            client.println("</div>");
+            client.println("</body></html>");
+            client.println();
+            break;
+          } else {
+            currentLine = "";
+          }
+        } else if (c != '\r') {
+          currentLine += c;
+        }
+      }
+    }
+    client.stop(); // Cerramos la conexión con el cliente
+    Serial.println("Cliente desconectado.");
+  }
+}
